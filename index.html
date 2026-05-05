@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StratForge — Algorithmic Trading Strategy Builder</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/components.css">
+    <script src="https://cdn.plot.ly/plotly-2.26.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+
+<nav class="navbar">
+    <div class="nav-logo">STRAT<span>//</span>FORGE</div>
+    <div class="nav-div"></div>
+    <div class="nav-btns" id="symBtns">
+        <button type="button" class="nav-btn active" data-sym="BTCUSDT">BTC/USDT</button>
+        <button type="button" class="nav-btn" data-sym="ETHUSDT">ETH/USDT</button>
+        <button type="button" class="nav-btn" data-sym="SOLUSDT">SOL/USDT</button>
+        <button type="button" class="nav-btn" data-sym="BNBUSDT">BNB/USDT</button>
+    </div>
+    <div class="nav-div"></div>
+    <div class="nav-btns" id="tfBtns">
+        <button type="button" class="nav-btn" data-tf="15m">15M</button>
+        <button type="button" class="nav-btn active" data-tf="1h">1H</button>
+        <button type="button" class="nav-btn" data-tf="4h">4H</button>
+        <button type="button" class="nav-btn" data-tf="1d">1D</button>
+    </div>
+    <div class="nav-spacer"></div>
+    <div class="mini-chart-wrap" aria-hidden="true"><canvas id="miniTickChart" width="240" height="72"></canvas></div>
+    <div class="live-ticker">
+        <div class="live-dot"></div>
+        <span class="ticker-sym" id="tickerSym">BTC/USDT</span>
+        <span class="ticker-price" id="tickerPrice">—</span>
+        <span class="ticker-chg" id="tickerChg">—</span>
+    </div>
+    <div class="market-board" id="marketBoard" aria-label="Live market board">
+        <div class="mkt-item"><span>BTC</span><strong id="mkt-btc">—</strong></div>
+        <div class="mkt-item"><span>ETH</span><strong id="mkt-eth">—</strong></div>
+        <div class="mkt-item"><span>SOL</span><strong id="mkt-sol">—</strong></div>
+    </div>
+</nav>
+
+<div class="app">
+    <aside class="sidebar">
+        <div class="mode-toggle">
+            <button type="button" class="mode-btn active" id="modeBacktest">BACKTEST</button>
+            <button type="button" class="mode-btn" id="modePaper">PAPER TRADE</button>
+        </div>
+
+        <div class="paper-live" id="paperLivePanel">
+            <div class="pl-title">⬤ LIVE SESSION</div>
+            <div class="pl-balance" id="paperBal">₹1,00,000</div>
+            <div class="pl-grid">
+                <div class="pl-stat"><div class="pl-stat-label">SESSION P&L</div><div class="pl-stat-val" id="paperPnl" style="color:var(--text)">₹0</div></div>
+                <div class="pl-stat"><div class="pl-stat-label">WIN RATE</div><div class="pl-stat-val" id="paperWR">—</div></div>
+                <div class="pl-stat"><div class="pl-stat-label">TRADES</div><div class="pl-stat-val" id="paperTrades">0</div></div>
+                <div class="pl-stat"><div class="pl-stat-label">INTERVAL</div><div class="pl-stat-val" id="paperIntLbl">5m</div></div>
+            </div>
+            <div class="position-card" id="posCard" style="display:none">
+                <div class="pos-label">▸ OPEN LONG POSITION</div>
+                <div class="pos-grid">
+                    <div class="pos-item">Entry: <span id="posEntry">—</span></div>
+                    <div class="pos-item">Mark: <span id="posMark">—</span></div>
+                    <div class="pos-item">SL: <span id="posSL" style="color:var(--red)">—</span></div>
+                    <div class="pos-item">TP: <span id="posTP" style="color:var(--green)">—</span></div>
+                </div>
+                <div class="pos-pnl" id="posUnrPnl">Unrealized: ₹0.00</div>
+            </div>
+        </div>
+
+        <div class="s-section">
+            <div class="s-title">DATA CONFIG</div>
+            <div class="data-row">
+                <select id="limitSel">
+                    <option value="30d">1 Month History</option>
+                    <option value="90d">3 Months History</option>
+                    <option value="180d">6 Months History</option>
+                    <option value="365d" selected>1 Year History</option>
+                </select>
+            </div>
+            <div class="data-row">
+                <input type="datetime-local" id="dateStart" step="60" title="Optional range start (your local time)" autocomplete="off">
+                <input type="datetime-local" id="dateEnd" step="60" title="Optional range end (your local time)" autocomplete="off">
+            </div>
+            <div class="data-row">
+                <button type="button" class="nav-btn" id="btnClearDates" style="flex:1">Clear date range</button>
+            </div>
+            <p class="data-hint">Uses your PC local timezone. Binance pages historical candles automatically, so custom ranges can go beyond Binance's 1000-candle request cap.</p>
+            <div class="data-row" id="paperTfRow" style="display:none">
+                <select id="paperTfSel">
+                    <option value="15m">15m (Paper)</option>
+                    <option value="1h" selected>1h (Paper)</option>
+                    <option value="1d">1d (Paper)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="s-section">
+            <div class="s-title">INDICATORS</div>
+
+            <div class="ind-block">
+                <div class="ind-header" onclick="toggleInd('ema')">
+                    <div class="ind-tog on" id="tog-ema"></div>
+                    <div class="ind-name">EMA CROSS</div>
+                    <div class="ind-tag">TREND</div>
+                </div>
+                <div class="ind-params open" id="prm-ema">
+                    <div class="param-row">
+                        <div class="param-label"><span>Fast Period</span><span class="param-val" id="v-ema-fast">9</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="3" max="50" value="9" id="sl-ema-fast" oninput="upParam('ema','fast',this.value)">
+                            <input type="number" class="param-num" id="num-ema-fast" min="3" max="50" step="1" value="9" inputmode="numeric" onchange="upParam('ema','fast',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label"><span>Slow Period</span><span class="param-val" id="v-ema-slow">21</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="10" max="200" value="21" id="sl-ema-slow" oninput="upParam('ema','slow',this.value)">
+                            <input type="number" class="param-num" id="num-ema-slow" min="10" max="200" step="1" value="21" inputmode="numeric" onchange="upParam('ema','slow',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ind-block">
+                <div class="ind-header" onclick="toggleInd('macd')">
+                    <div class="ind-tog on" id="tog-macd"></div>
+                    <div class="ind-name">MACD</div>
+                    <div class="ind-tag">MOMENTUM</div>
+                </div>
+                <div class="ind-params open" id="prm-macd">
+                    <div class="param-row">
+                        <div class="param-label"><span>Fast</span><span class="param-val" id="v-macd-fast">12</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="3" max="30" value="12" id="sl-macd-fast" oninput="upParam('macd','fast',this.value)">
+                            <input type="number" class="param-num" id="num-macd-fast" min="3" max="30" step="1" value="12" inputmode="numeric" onchange="upParam('macd','fast',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label"><span>Slow</span><span class="param-val" id="v-macd-slow">26</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="10" max="60" value="26" id="sl-macd-slow" oninput="upParam('macd','slow',this.value)">
+                            <input type="number" class="param-num" id="num-macd-slow" min="10" max="60" step="1" value="26" inputmode="numeric" onchange="upParam('macd','slow',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label"><span>Signal</span><span class="param-val" id="v-macd-signal">9</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="3" max="20" value="9" id="sl-macd-signal" oninput="upParam('macd','signal',this.value)">
+                            <input type="number" class="param-num" id="num-macd-signal" min="3" max="20" step="1" value="9" inputmode="numeric" onchange="upParam('macd','signal',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ind-block">
+                <div class="ind-header" onclick="toggleInd('rsi')">
+                    <div class="ind-tog on" id="tog-rsi"></div>
+                    <div class="ind-name">RSI</div>
+                    <div class="ind-tag">OSCILLATOR</div>
+                </div>
+                <div class="ind-params open" id="prm-rsi">
+                    <div class="param-row">
+                        <div class="param-label"><span>Period</span><span class="param-val" id="v-rsi-period">14</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="5" max="30" value="14" id="sl-rsi-period" oninput="upParam('rsi','period',this.value)">
+                            <input type="number" class="param-num" id="num-rsi-period" min="5" max="30" step="1" value="14" inputmode="numeric" onchange="upParam('rsi','period',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label"><span>Oversold Level</span><span class="param-val" id="v-rsi-os">30</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="10" max="45" value="30" id="sl-rsi-os" oninput="upParam('rsi','os',this.value)">
+                            <input type="number" class="param-num" id="num-rsi-os" min="10" max="45" step="1" value="30" inputmode="numeric" onchange="upParam('rsi','os',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label"><span>Overbought Level</span><span class="param-val" id="v-rsi-ob">70</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="55" max="90" value="70" id="sl-rsi-ob" oninput="upParam('rsi','ob',this.value)">
+                            <input type="number" class="param-num" id="num-rsi-ob" min="55" max="90" step="1" value="70" inputmode="numeric" onchange="upParam('rsi','ob',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ind-block">
+                <div class="ind-header" onclick="toggleInd('bb')">
+                    <div class="ind-tog" id="tog-bb"></div>
+                    <div class="ind-name">BOLLINGER BANDS</div>
+                    <div class="ind-tag">VOLATILITY</div>
+                </div>
+                <div class="ind-params" id="prm-bb">
+                    <div class="param-row">
+                        <div class="param-label"><span>Period</span><span class="param-val" id="v-bb-period">20</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="5" max="50" value="20" id="sl-bb-period" oninput="upParam('bb','period',this.value)">
+                            <input type="number" class="param-num" id="num-bb-period" min="5" max="50" step="1" value="20" inputmode="numeric" onchange="upParam('bb','period',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                    <div class="param-row">
+                        <div class="param-label"><span>Std Dev</span><span class="param-val" id="v-bb-std">2</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="1" max="4" step="0.5" value="2" id="sl-bb-std" oninput="upParam('bb','std',this.value)">
+                            <input type="number" class="param-num" id="num-bb-std" min="1" max="4" step="0.5" value="2" inputmode="decimal" onchange="upParam('bb','std',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="s-section">
+            <div class="s-title">ENTRY LOGIC</div>
+            <div class="logic-row">
+                <span class="logic-lbl">COMBINE SIGNALS:</span>
+                <div class="logic-opts">
+                    <button type="button" class="logic-opt active" id="lgcAnd" onclick="setLogic('AND')">AND</button>
+                    <button type="button" class="logic-opt" id="lgcOr" onclick="setLogic('OR')">OR</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="s-section">
+            <div class="s-title">RISK MANAGEMENT</div>
+            <div class="risk-row">
+                <div class="risk-field">
+                    <div class="risk-label">STOP LOSS %</div>
+                    <div class="param-row">
+                        <div class="param-label"><span></span><span class="param-val" id="v-sl">2.0%</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="0.5" max="10" step="0.5" value="2" id="sl-sl" oninput="upRisk('sl',this.value)">
+                            <input type="number" class="param-num" id="num-risk-sl" min="0.5" max="10" step="0.5" value="2" inputmode="decimal" onchange="upRisk('sl',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+                <div class="risk-field">
+                    <div class="risk-label">TAKE PROFIT %</div>
+                    <div class="param-row">
+                        <div class="param-label"><span></span><span class="param-val" id="v-tp">4.0%</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="1" max="20" step="0.5" value="4" id="sl-tp" oninput="upRisk('tp',this.value)">
+                            <input type="number" class="param-num" id="num-risk-tp" min="1" max="20" step="0.5" value="4" inputmode="decimal" onchange="upRisk('tp',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="risk-row">
+                <div class="risk-field">
+                    <div class="risk-label">CAPITAL (₹)</div>
+                    <input type="number" class="risk-input" id="capInput" value="100000" min="1000">
+                </div>
+                <div class="risk-field">
+                    <div class="risk-label">RISK PER TRADE %</div>
+                    <div class="param-row">
+                        <div class="param-label"><span></span><span class="param-val" id="v-rpt">10%</span></div>
+                        <div class="param-slider-row">
+                            <input type="range" min="1" max="25" value="10" id="sl-rpt" oninput="upRisk('rpt',this.value)">
+                            <input type="number" class="param-num" id="num-risk-rpt" min="1" max="25" step="1" value="10" inputmode="numeric" onchange="upRisk('rpt',this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="s-section">
+            <div class="s-title">STRATEGY PRESETS</div>
+            <select class="preset-select" onchange="loadPreset(this.value)">
+                <option value="">— Custom Strategy —</option>
+                <option value="trend">Trend Following (EMA + MACD)</option>
+                <option value="momentum">Momentum (MACD + RSI)</option>
+                <option value="reversal">Mean Reversion (RSI + BB)</option>
+                <option value="triple">Triple Confluence (All)</option>
+            </select>
+        </div>
+
+        <div style="padding:0 13px 14px">
+            <button type="button" class="run-btn" id="runBtn" onclick="handleRun()">▶ RUN BACKTEST</button>
+        </div>
+    </aside>
+
+    <main class="main">
+        <div class="chart-area">
+            <div class="chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">PRICE CHART</span>
+                    <button type="button" class="nav-btn" id="chartTypeBtn" onclick="toggleChartType()">CANDLE</button>
+                    <span class="chart-info" id="chartInfo">Select parameters and click Run Backtest · Toolbar: pan/zoom · Scroll zoom · Double-click resets axes</span>
+                </div>
+                <div id="priceChart">
+                    <div class="chart-loading">
+                        <div>Select a strategy and click Run Backtest to begin</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sub-charts">
+                <div class="chart-card">
+                    <div class="chart-header"><span class="chart-title">MACD</span></div>
+                    <div id="macdChart"><div class="chart-loading" style="height:175px;font-size:11px">— awaiting data —</div></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span class="chart-title">RSI</span>
+                        <span class="chart-info" id="rsiInfo">OS: 30 | OB: 70</span>
+                    </div>
+                    <div id="rsiChart"><div class="chart-loading" style="height:175px;font-size:11px">— awaiting data —</div></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="metrics-section" id="metricsSec" style="display:none">
+            <div class="metrics-title">STRATEGY PERFORMANCE</div>
+            <div class="health-card">
+                <div class="health-ring" id="healthRing">—</div>
+                <div class="health-info">
+                    <div class="health-title" id="healthTitle">Run a backtest to see your strategy score</div>
+                    <div class="health-desc" id="healthDesc">Health score = Win Rate (30) + Sharpe (30) + Drawdown control (40)</div>
+                </div>
+            </div>
+            <div class="metrics-grid">
+                <div class="m-card">
+                    <div class="m-label">TOTAL RETURN</div>
+                    <div class="m-val" id="m-ret">—</div>
+                    <div class="m-sub" id="m-ret-sub">vs initial capital</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">WIN RATE</div>
+                    <div class="m-val" id="m-wr">—</div>
+                    <div class="m-sub" id="m-wr-sub">of all trades</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">MAX DRAWDOWN</div>
+                    <div class="m-val" id="m-dd">—</div>
+                    <div class="m-sub">peak to trough loss</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">SHARPE RATIO</div>
+                    <div class="m-val" id="m-sh">—</div>
+                    <div class="m-sub">risk-adjusted return</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">TOTAL TRADES</div>
+                    <div class="m-val cyan" id="m-tr">—</div>
+                    <div class="m-sub" id="m-tr-sub">on test data</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">AVG TRADE DURATION</div>
+                    <div class="m-val cyan" id="m-dur">—</div>
+                    <div class="m-sub">hours (closed trades)</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">PROFIT FACTOR</div>
+                    <div class="m-val" id="m-pf">—</div>
+                    <div class="m-sub">gross win / gross loss</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">BEST TRADE</div>
+                    <div class="m-val green" id="m-bt">—</div>
+                    <div class="m-sub">single trade high</div>
+                </div>
+                <div class="m-card">
+                    <div class="m-label">WORST TRADE</div>
+                    <div class="m-val red" id="m-wt">—</div>
+                    <div class="m-sub">single trade low</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bottom-row" id="bottomRow" style="display:none">
+            <div class="chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">EQUITY CURVE</span>
+                    <span class="chart-info">Hover for ₹ · Y-axis padded so small changes don’t look stretched</span>
+                </div>
+                <div class="equity-chart-host"><canvas id="equityChart"></canvas></div>
+            </div>
+            <div class="trade-log">
+                <div class="tl-header">
+                    <span class="tl-title">TRADE LOG</span>
+                    <span class="tl-count" id="tlCount">0 trades</span>
+                    <button type="button" class="tl-export" onclick="exportPDF()">⬇ EXPORT PDF</button>
+                </div>
+                <div class="tl-table-wrap">
+                    <table>
+                        <thead id="tradeTableHead">
+                            <tr>
+                                <th data-sort="id" title="Sort">#</th>
+                                <th data-sort="entryTs" title="Sort">ENTRY TIME</th>
+                                <th data-sort="exitTs" title="Sort">EXIT TIME</th>
+                                <th data-sort="entry" title="Sort">ENTRY $</th>
+                                <th data-sort="exit" title="Sort">EXIT $</th>
+                                <th data-sort="pct" title="Sort">PnL %</th>
+                                <th data-sort="result" title="Sort">RESULT</th>
+                                <th data-sort="reason" title="Sort">REASON</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tlBody"></tbody>
+                    </table>
+                </div>
+                <div class="tl-pager">
+                    <button type="button" id="tlPrev">◀ Prev</button>
+                    <span id="tlPageInfo"></span>
+                    <button type="button" id="tlNext">Next ▶</button>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<div id="toast-wrap"></div>
+
+<script src="js/indicators.js"></script>
+<script src="js/backtest.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/livedata.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
